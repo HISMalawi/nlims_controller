@@ -20,7 +20,9 @@ class TestStatusTrail < ApplicationRecord
     return if Speciman.find_by(tracking_number:)&.source_system&.downcase == 'iblis'
 
     status = TestStatus.find_by(id: test_status_id)&.name
-    time_updated ||= updated_at
+    # `time_updated ||= ...` would create a nil local and always send the save
+    # time; the EMR should get when the lab set the status.
+    time_updated = self.time_updated || updated_at
     return if StatusSyncTracker.exists?(tracking_number:, test_id:, status:, app: 'emr')
 
     StatusSyncTracker.find_or_create_by(tracking_number:, test_id:, status:, app: 'emr').update(time_updated:)
@@ -30,6 +32,7 @@ class TestStatusTrail < ApplicationRecord
       test_id:,
       action: 'status_update'
     }.stringify_keys)
+    MahisCouchdbStatusSyncJob.enqueue_for(tracking_number, status, time_updated, test_id)
   end
 
   def push_status_to_master_nlims

@@ -19,6 +19,10 @@ class EmrSyncService
       status:,
       status_time:
     }
+    # A test status belongs to one test, so name it; the EMR files it on that
+    # test. Specimen statuses (no test_id) apply to every test on the order.
+    test_type = test_id.present? ? Test.find_by(id: test_id)&.test_type : nil
+    payload.merge!(test_name: test_type.name, test_nlims_code: test_type.nlims_code) if test_type
     response = post_to_emr(url, payload)
     return unless response
 

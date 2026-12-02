@@ -6,11 +6,33 @@ class SpecimenStatusTrail < ApplicationRecord
 
   after_commit :push_status_to_master_nlims, on: %i[create], if: :local_nlims?
   after_commit :push_status_to_local_nlims, on: %i[create], unless: :local_nlims?
+  after_commit :push_status_to_emr, on: %i[create], if: :local_nlims?
 
   private
 
   def local_nlims?
     Config.local_nlims?
+  end
+
+  # Specimen statuses (accepted/rejected in the lab) are order-level, so they go
+  # to the EMR's order_status endpoint like test statuses, tracked without a test_id.
+  def push_status_to_emr
+    tracking_number = self.tracking_number
+    return if !Config.master_update_source?(tracking_number) && Config.same_source?(tracking_number)
+    return if Speciman.find_by(tracking_number:)&.source_system&.downcase == 'iblis'
+
+    status = self.status
+    return if StatusSyncTracker.exists?(tracking_number:, test_id: nil, status:, app: 'emr')
+
+    status_time = time_updated || updated_at
+    StatusSyncTracker.create(tracking_number:, test_id: nil, status:, app: 'emr', time_updated: status_time)
+    SyncWithEmrJob.perform_async({
+      tracking_number:,
+      status:,
+      test_id: nil,
+      action: 'status_update'
+    }.stringify_keys)
+    MahisCouchdbStatusSyncJob.enqueue_for(tracking_number, status, status_time)
   end
 
   def push_status_to_master_nlims
