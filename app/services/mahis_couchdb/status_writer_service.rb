@@ -29,6 +29,8 @@ module MahisCouchdb
         end
 
         tests = target_tests(order, test_id)
+        # A test IBLIS added may get a status before its own write lands.
+        tests = [add_test_entry!(order, Test.find_by(id: test_id))] if tests.empty? && lab_added_test?(test_id)
         if tests.empty?
           # A test the order does not have will not appear by retrying.
           log_warn("[MaHIS CouchDB Status] No matching test for accession=#{tracking_number} test_id=#{test_id}")
@@ -87,6 +89,45 @@ module MahisCouchdb
     def entry_time(entry)
       Time.zone.parse(entry['timestamp'].to_s)
     rescue ArgumentError
+      nil
+    end
+
+    # A test IBLIS added to the order after it left MaHIS (see
+    # TestManagement::TestsService.track_added_test_for_mahis_couchdb).
+    def lab_added_test?(test_id)
+      test_id.present? &&
+        AddedTestSyncTracker.exists?(test_id: test_id.to_s, app: 'emr') &&
+        Test.exists?(id: test_id)
+    end
+
+    # Appends a lab-added test to the order in the shape of MaHIS's
+    # Lab::LabOrderSerializer test entry, with the 'Drawn' status MaHIS gives a
+    # new test. The next MaHIS lab-data rebuild replaces it with MySQL's copy.
+    def add_test_entry!(order, nlims_test)
+      test_type = nlims_test.test_type
+      entry = {
+        'id' => nil,
+        'concept_id' => mahis_test_concept_id(test_type&.nlims_code),
+        'uuid' => nlims_test.uuid.presence,
+        'name' => test_type&.name,
+        'test_method' => { 'concept_id' => nil, 'name' => nil },
+        'result' => nil,
+        'test_status' => nil,
+        'test_status_trail' => []
+      }
+      apply_status!(entry, 'Drawn', nlims_test.time_created || Time.current)
+      (order['tests'] = Array.wrap(order['tests'])) << entry
+      entry
+    end
+
+    # MaHIS keeps its test types in the test_types CouchDB, one doc per NLIMS code.
+    def mahis_test_concept_id(nlims_code)
+      return nil if nlims_code.blank?
+
+      @test_types_client ||= Client.new(database: 'test_types')
+      @test_types_client.get_doc("test_type_#{nlims_code}")['concept_id']
+    rescue StandardError => e
+      log_warn("[MaHIS CouchDB Status] No MaHIS test type for nlims_code=#{nlims_code}: #{e.message}")
       nil
     end
   end

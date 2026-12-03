@@ -118,6 +118,9 @@ module TestManagement
 
         # Track test addition for syncing to master NLIMS
         track_added_test(order.tracking_number, new_test.id)
+        # ...and into the MaHIS patient CouchDB doc (MaHIS's LIMS pull worker
+        # adds it to MySQL)
+        track_added_test_for_mahis_couchdb(order, new_test.id)
 
         [true, 'test added successfully']
       end
@@ -159,6 +162,17 @@ module TestManagement
       return if AddedTestSyncTracker.exists?(tracking_number:, test_id:, app: 'nlims')
 
       AddedTestSyncTracker.create(tracking_number:, test_id:, app: 'nlims')
+    end
+
+    # Offline MaHIS devices only see what is in CouchDB, so a test the lab added
+    # to an order that came from there is written into the patient doc too.
+    def self.track_added_test_for_mahis_couchdb(order, test_id)
+      tracking_number = order.tracking_number
+      return unless Config.local_nlims?
+      return unless MahisCouchdb::ResultWriterService.mahis_couchdb_order?(order)
+      return if AddedTestSyncTracker.exists?(tracking_number:, test_id:, app: 'emr')
+
+      AddedTestSyncTracker.create(tracking_number:, test_id:, app: 'emr')
     end
 
     def self.validate_test_update_params(order, params)
