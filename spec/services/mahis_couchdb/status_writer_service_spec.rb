@@ -96,6 +96,24 @@ RSpec.describe MahisCouchdb::StatusWriterService do
     expect(client).not_to have_received(:put_doc)
   end
 
+  # IBLIS may update a test it added before that test's own CouchDB write lands.
+  it 'adds a lab-added test missing from the order, then its status' do
+    order['tests'] = [lft]
+    allow(AddedTestSyncTracker).to receive(:exists?).with(test_id: '5221725', app: 'emr').and_return(true)
+    allow(Test).to receive(:exists?).with(id: 5_221_725).and_return(true)
+    allow(nlims_xmatch).to receive(:time_created).and_return(Time.zone.parse('2026-11-25 00:01:00'))
+    allow(nlims_xmatch).to receive(:test_type)
+      .and_return(instance_double(TestType, name: 'Cross-match', preferred_name: 'Cross-match', nlims_code: 'NLIMS_TT_0030_MWI'))
+    allow(service).to receive(:mahis_test_concept_id).and_return(57_983)
+
+    expect(write('started', test_id: 5_221_725)).to be(true)
+
+    added = order['tests'].last
+    expect(added).to include('name' => 'Cross-match', 'concept_id' => 57_983)
+    expect(added['test_status_trail'].map { |e| e['status'] }).to eq(%w[Drawn started])
+    expect(client).to have_received(:put_doc).with(doc)
+  end
+
   it 'ignores orders that did not come from MaHIS CouchDB' do
     allow(specimen).to receive(:source_system).and_return(nil)
 

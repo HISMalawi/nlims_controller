@@ -100,6 +100,12 @@ module MahisCouchdb
         next if measures.empty?
 
         mahis_test['result'] = merge_test_results(mahis_test['result'], measures)
+        changed = true
+        # A test the lab added that MaHIS has not pulled yet has no MaHIS id, and
+        # MaHIS cannot file a result without one; its LIMS pull worker brings the
+        # test and result into MySQL. Until then the result is only shown here.
+        next if mahis_test.with_indifferent_access[:id].blank?
+
         result_key = result_key(specimen, nlims_test, measures)
         existing_result = matching_result_entry(lab_results, order, mahis_test, result_key)
         if existing_result
@@ -108,7 +114,6 @@ module MahisCouchdb
         else
           lab_results['results'] << pending_result_entry(order, mahis_test, measures, result_key)
         end
-        changed = true
       end
 
       changed
@@ -138,10 +143,12 @@ module MahisCouchdb
       return nil if tests.empty?
 
       test_names = [nlims_test.test_type&.name, nlims_test.test_type&.preferred_name].compact.map { |name| normalize_name(name) }
+      # By uuid only when NLIMS has one: a blank uuid (tests the lab added have
+      # none) would match the first test without a uuid key.
+      uuid = nlims_test.uuid.presence
       tests.find do |test|
         test = test.with_indifferent_access
-        test[:uuid].to_s == nlims_test.uuid.to_s ||
-          test[:test_uuid].to_s == nlims_test.uuid.to_s ||
+        (uuid && [test[:uuid].to_s, test[:test_uuid].to_s].include?(uuid)) ||
           test_names.include?(normalize_name(test[:name] || test[:test_name]))
       end
     end
