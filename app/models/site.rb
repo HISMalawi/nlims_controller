@@ -8,6 +8,7 @@ class Site < ApplicationRecord
 
   has_paper_trail
   belongs_to :emr_instance, optional: true
+  has_many :specimen_dispatches
 
   # Blank strings would collide on the unique indexes for these columns
   normalizes :other_name, :mahis_facility_code, :host_address, :application_port,

@@ -1,4 +1,6 @@
 class API::V2::OrderController < ApplicationController
+  include BasicAuthenticatable
+
   before_action :remote_host, only: %i[request_order]
   before_action :update_sending_facility, only: %i[request_order create_order_once_off create_order]
 
@@ -242,6 +244,19 @@ class API::V2::OrderController < ApplicationController
     render json: { error: true, message: 'Order Not Available', data: {} }, status: :not_found and return if order.nil?
 
     render json: { error: false, message: 'Order Found', data: OrderSerializer.serialize(order) }, status: :ok
+  end
+
+  # Sample pickups and deliveries from the sample transport system, each tied to the facility (site) the sample
+  # belongs to. Uses Basic authentication, like v1. The HTTP status matches the status in the body.
+  def dispatch_sample
+    auth_error = basic_auth_error
+    result = if auth_error
+               ServiceResult.failure(auth_error, SampleDispatches::UNAUTHORIZED)
+             else
+               SampleDispatches::DispatchService.call(params[:properties])
+             end
+    render json: { status: result.status, error: result.error, message: result.message, data: result.data },
+           status: result.status
   end
 
   private
