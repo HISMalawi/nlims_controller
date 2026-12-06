@@ -54,7 +54,7 @@ module SampleDispatches
       code = text(:facility_code, shipment)
       site = find_site(code)
       reason = shipment_problem(code, site, tracking_numbers)
-      return summary[:rejected] << { facility_code: code, tracking_numbers:, reason: } if reason
+      return summary[:rejected] << { facility_code: facility_id(code), tracking_numbers:, reason: } if reason
 
       tracking_numbers.each do |tracking_number|
         outcome = Dispatcher.dispatch(tracking_number:, site:, dispatch_type: type, details:)

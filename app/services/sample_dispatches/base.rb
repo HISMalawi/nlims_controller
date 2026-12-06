@@ -26,10 +26,17 @@ module SampleDispatches
       nil
     end
 
-    # The facility code is the id of the site in nlims; nil when it is not a whole number or matches no site
-    def find_site(code)
+    # The facility code is the id of the site in nlims, sent as a number or as text made of digits.
+    # As a number, or nil when it is missing or not a whole number; responses always carry it in this form.
+    def facility_id(code)
       code = code.to_s.strip
-      code.match?(/\A\d+\z/) ? Site.find_by(id: code.to_i) : nil
+      code.match?(/\A\d+\z/) ? code.to_i : nil
+    end
+
+    # nil when the code is not a whole number or matches no site
+    def find_site(code)
+      id = facility_id(code)
+      id && Site.find_by(id:)
     end
 
     def dispatch_type(name)

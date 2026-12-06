@@ -220,13 +220,24 @@ RSpec.describe 'V2 dispatch sample', type: :request do
       expect { dispatch(delivery.merge(shipments:)) }.to change(SpecimenDispatch, :count).by(3)
       expect(body['message']).to eq('3 dispatched, 0 already dispatched, 3 shipment(s) rejected')
       expect(body['data']['rejected']).to eq([
-                                               { 'facility_code' => '999999', 'tracking_numbers' => ['XND223V16'],
+                                               { 'facility_code' => 999_999, 'tracking_numbers' => ['XND223V16'],
                                                  'reason' => 'facility code does not match any site in nlims' },
-                                               { 'facility_code' => '', 'tracking_numbers' => ['XND223V17'],
+                                               { 'facility_code' => nil, 'tracking_numbers' => ['XND223V17'],
                                                  'reason' => 'facility code not provided' },
-                                               { 'facility_code' => area18.id.to_s, 'tracking_numbers' => [],
+                                               { 'facility_code' => area18.id, 'tracking_numbers' => [],
                                                  'reason' => 'tracking numbers not provided' }
                                              ])
+    end
+
+    it 'answers every facility_code as a number, whether it was sent as a number or as text' do
+      shipments = [{ facility_code: " #{area18.id} ", tracking_numbers: %w[XND223V11] },
+                   { facility_code: '999999', tracking_numbers: %w[XND223V16] },
+                   { facility_code: 'Chitipa', tracking_numbers: %w[XND223V17] }]
+
+      dispatch(delivery.merge(shipments:))
+
+      expect(body['data']['dispatched']).to eq([{ 'tracking_number' => 'XND223V11', 'facility_code' => area18.id }])
+      expect(body['data']['rejected'].pluck('facility_code')).to eq([999_999, nil])
     end
 
     it 'is an error when no shipment could be recorded' do
