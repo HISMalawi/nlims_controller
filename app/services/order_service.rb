@@ -1108,8 +1108,8 @@ module OrderService
     order = OrderService.get_order_by_tracking_number_sql(params[:tracking_number], nil)
     return [false, 'order not available'] unless order
 
-    lab_test = Test.joins(:test_type)
-                   .where(specimen_id: order.id, test_types: { nlims_code: params.dig(:test_type, :nlims_code) }).first
+    lab_test = Test.find_for_update(specimen_id: order.id, nlims_code: params.dig(:test_type, :nlims_code),
+                                    test_uuid: params[:test_uuid])
     return [false, 'order with such test not available'] unless lab_test
 
     test_status = TestStatus.find_by(name: params[:test_status])
