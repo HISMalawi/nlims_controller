@@ -40,5 +40,37 @@ RSpec.describe EmrSyncService do
       expect(payload).not_to have_key(:test_name)
       expect(payload).not_to have_key(:test_nlims_code)
     end
+
+    it 'says who rejected the sample and why' do
+      allow(StatusTrailDetails).to receive(:for).with('XNSY26BQ1', 'specimen_rejected', nil).and_return(
+        status_reason: 'Sample haemolysed', person_talked_to: 'Nurse Banda',
+        updated_by: { first_name: 'petros', last_name: 'kayange', id: '7' }
+      )
+
+      service.push_status_to_emr('XNSY26BQ1', 'specimen_rejected', '2026-11-25T00:02:43+02:00', nil)
+
+      _url, payload = sent.first
+      expect(payload).to include(status_reason: 'Sample haemolysed', person_talked_to: 'Nurse Banda',
+                                 updated_by: { first_name: 'petros', last_name: 'kayange', id: '7' })
+    end
+  end
+
+  describe '#buid_results_payload' do
+    subject(:service) { described_class.allocate }
+
+    # EMRs that only read `results` keep working; MaHIS reads units, ranges,
+    # remarks and culture from the new key.
+    it 'keeps the results map and adds the full tests' do
+      lab_test = instance_double(Test)
+      allow(OrderService).to receive(:query_results_by_tracking_number).and_return({ 'FBC' => { 'WBC' => '5' } })
+      allow(Speciman).to receive(:find_by).with(tracking_number: 'XNSY26BQ1')
+                                          .and_return(instance_double(Speciman, tests: [lab_test]))
+      allow(TestSerializer).to receive(:serialize).with(lab_test).and_return({ remarks: 'ok' })
+
+      payload = service.send(:buid_results_payload, 'XNSY26BQ1')
+
+      expect(payload[:data]).to eq(tracking_number: 'XNSY26BQ1', results: { 'FBC' => { 'WBC' => '5' } },
+                                   nlims_tests: [{ remarks: 'ok' }])
+    end
   end
 end

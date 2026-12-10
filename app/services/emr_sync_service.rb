@@ -23,6 +23,7 @@ class EmrSyncService
     # test. Specimen statuses (no test_id) apply to every test on the order.
     test_type = test_id.present? ? Test.find_by(id: test_id)&.test_type : nil
     payload.merge!(test_name: test_type.name, test_nlims_code: test_type.nlims_code) if test_type
+    payload.merge!(StatusTrailDetails.for(tracking_number, status, test_id))
     response = post_to_emr(url, payload)
     return unless response
 
@@ -116,10 +117,14 @@ class EmrSyncService
 
   def buid_results_payload(tracking_number)
     results = OrderService.query_results_by_tracking_number(tracking_number)
+    order = Speciman.find_by(tracking_number:)
     {
       data: {
         tracking_number:,
-        results:
+        results:,
+        # Units, reference ranges, remarks and culture/AST per test. A new key so
+        # EMRs that only read `results` keep working unchanged.
+        nlims_tests: order ? order.tests.map { |test| TestSerializer.serialize(test) } : []
       }
     }
   end

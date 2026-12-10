@@ -12,7 +12,12 @@ module TestManagement
         params[:status_trail].each do |trail|
           trail_status = TestStatus.find_by(name: trail[:status])
           next unless trail_status.present?
-          next if TestStatusTrail.exists?(test_id: lab_test.id, test_status_id: trail_status.id)
+
+          existing_trail = TestStatusTrail.find_by(test_id: lab_test.id, test_status_id: trail_status.id)
+          if existing_trail
+            fill_status_reason(existing_trail, trail)
+            next
+          end
 
           TestStatusTrail.create!(
             test_id: lab_test.id,
@@ -22,12 +27,18 @@ module TestManagement
             test_status_id: trail_status.id,
             who_updated_id: trail[:updated_by]['id'].to_s,
             who_updated_name: "#{trail[:updated_by]['first_name']} #{trail[:updated_by]['last_name']}",
-            who_updated_phone_number: trail[:updated_by]['phone_number'].to_s
+            who_updated_phone_number: trail[:updated_by]['phone_number'].to_s,
+            status_reason: trail[:status_reason].presence,
+            person_talked_to: trail[:person_talked_to].presence
           )
         end
         TestManagement::TestStatusUpdaterService.call(lab_test.id, test_status)
-        if params[:test_results].present? && test_status&.id == TestStatus.get_test_status_id('verified')
-          add_test_results(params, lab_test.id, order)
+        lab_test.update_columns(remarks: params[:remarks].presence) if params.key?(:remarks) && lab_test.remarks != params[:remarks].presence
+        if test_status&.id == TestStatus.get_test_status_id('verified')
+          results_synced = params[:test_results].present? && add_test_results(params, lab_test.id, order)
+          if save_culture(lab_test, params[:culture]) && !results_synced
+            result_sync_tracker(order.tracking_number, lab_test.id, force_create: true)
+          end
         end
         [true, 'test updated successfuly']
       rescue StandardError => e
@@ -35,7 +46,72 @@ module TestManagement
       end
     end
 
+    # IBLIS can attach the reason (and who was told) after the status row was
+    # first synced; fill it in on the row NLIMS already has.
+    def self.fill_status_reason(existing_trail, trail)
+      reason = trail[:status_reason].presence
+      talked_to = trail[:person_talked_to].presence
+      return if reason.blank? && talked_to.blank?
+      return if existing_trail.status_reason == reason && existing_trail.person_talked_to == talked_to
+
+      existing_trail.update!(status_reason: reason || existing_trail.status_reason,
+                             person_talked_to: talked_to || existing_trail.person_talked_to)
+    end
+
+    def self.range_attributes(result_params)
+      range = result_params[:reference_range] || {}
+      {
+        range_lower: range[:lower],
+        range_upper: range[:upper],
+        range_value: range[:value].presence,
+        range_interpretation: range[:interpretation].presence
+      }
+    end
+
+    # Organisms grown and their AST. IBLIS sends the full set each time, so the
+    # stored set is replaced when it differs. Returns true when something changed.
+    def self.save_culture(lab_test, culture)
+      return false if culture.blank?
+
+      rows = Array(culture[:organisms]).flat_map { |organism| culture_rows(organism) }.compact
+      stored_rows = DrugSusceptibility.where(test_id: lab_test.id)
+                                      .pluck(:organisms_id, :drug_id, :zone, :mic, :interpretation)
+      return false if rows.map { |r| r.map(&:to_s) }.sort == stored_rows.map { |r| r.map(&:to_s) }.sort
+
+      DrugSusceptibility.where(test_id: lab_test.id).delete_all
+      rows.each do |organism_id, drug_id, zone, mic, interpretation|
+        DrugSusceptibility.create!(test_id: lab_test.id, organisms_id: organism_id, drug_id:, zone:, mic:,
+                                   interpretation:)
+      end
+      true
+    end
+
+    def self.culture_rows(organism_params)
+      organism = Organism.find_by(nlims_code: organism_params[:nlims_code].presence) ||
+                 Organism.find_by(name: organism_params[:name])
+      unless organism
+        Rails.logger.warn("Culture: unknown organism #{organism_params[:nlims_code]} #{organism_params[:name]}")
+        return []
+      end
+
+      drugs = Array(organism_params[:drugs])
+      return [[organism.id, nil, nil, nil, nil]] if drugs.empty?
+
+      drugs.map do |drug_params|
+        drug = Drug.find_by(nlims_code: drug_params[:nlims_code].presence) || Drug.find_by(name: drug_params[:name])
+        unless drug
+          Rails.logger.warn("Culture: unknown drug #{drug_params[:nlims_code]} #{drug_params[:name]}")
+          next
+        end
+
+        [organism.id, drug.id, drug_params[:zone].presence, drug_params[:mic].presence,
+         drug_params[:interpretation].presence]
+      end
+    end
+
+    # Returns true when a result was created or changed (and queued for sync).
     def self.add_test_results(params, lab_test_id, order)
+      synced = false
       params[:test_results].each do |test_result|
         measures = Measure.where(nlims_code: test_result[:measure][:nlims_code]) || Measure.where(name: test_result[:measure][:name])
         measure = TesttypeMeasure.where(test_type_id: Test.find_by(id: lab_test_id)&.test_type_id,
@@ -52,8 +128,16 @@ module TestManagement
                        else
                          result_params[:value]
                        end
-        next if result_already_available?(lab_test_id, measure.id, result_value)
+        if result_already_available?(lab_test_id, measure.id, result_value)
+          # Same value: still record unit/range a lab system sent later.
+          details = {}
+          details.merge!(range_attributes(result_params)) if result_params.key?(:reference_range)
+          details[:unit] = result_params[:unit] if result_params.key?(:unit)
+          TestResult.find_by(test_id: lab_test_id, measure_id: measure.id).update!(details) if details.any?
+          next
+        end
 
+        synced = true
         previous_result = TestResult.find_by(test_id: lab_test_id, measure_id: measure.id)
         device_name = "#{result_params[:platform]} #{result_params[:platformserial]}".strip
         if previous_result.present?
@@ -70,7 +154,7 @@ module TestManagement
             new_time_entered: result_params[:result_date]
           )
           previous_result.update!(result: result_value, time_entered: result_params[:result_date],
-                                  unit: result_params[:unit])
+                                  unit: result_params[:unit], **range_attributes(result_params))
           test_status_trail = TestStatusTrail.where(test_id: lab_test_id, test_status_id: 5).first
           test_status_trail.update!(time_updated: result_params[:result_date]) unless test_status_trail.blank?
           result_sync_tracker(order.tracking_number, lab_test_id, force_create: true)
@@ -81,11 +165,13 @@ module TestManagement
             result: result_value,
             device_name: device_name,
             time_entered: result_params[:result_date],
-            unit: result_params[:unit]
+            unit: result_params[:unit],
+            **range_attributes(result_params)
           )
           result_sync_tracker(order.tracking_number, lab_test_id)
         end
       end
+      synced
     end
 
     def self.add_test_to_order(order, params)

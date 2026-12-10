@@ -100,6 +100,8 @@ module MahisCouchdb
         next if measures.empty?
 
         mahis_test['result'] = merge_test_results(mahis_test['result'], measures)
+        details = test_details(nlims_test)
+        mahis_test.merge!(details)
         changed = true
         # A test the lab added that MaHIS has not pulled yet has no MaHIS id, and
         # MaHIS cannot file a result without one; its LIMS pull worker brings the
@@ -111,8 +113,9 @@ module MahisCouchdb
         if existing_result
           existing_result['measures'] = merge_test_results(existing_result['measures'], measures)
           existing_result['nlims_result_key'] = result_key
+          existing_result.merge!(details)
         else
-          lab_results['results'] << pending_result_entry(order, mahis_test, measures, result_key)
+          lab_results['results'] << pending_result_entry(order, mahis_test, measures, result_key).merge(details)
         end
       end
 
@@ -162,12 +165,22 @@ module MahisCouchdb
           'indicator' => result_indicator(test_result.measure, test_concept_id),
           'value' => test_result.result,
           'unit' => test_result.unit,
+          'reference_range' => TestSerializer.reference_range(test_result)&.stringify_keys,
           'date' => test_result.time_entered,
           'value_modifier' => '',
           'value_type' => 'text',
           'source' => 'nlims'
         }.compact
       end
+    end
+
+    # Test-level details MaHIS shows with the results: lab remarks and, for
+    # cultures, the organisms grown and their AST.
+    def test_details(nlims_test)
+      {
+        'remarks' => nlims_test.remarks.presence,
+        'culture' => TestSerializer.culture(nlims_test)&.deep_stringify_keys
+      }.compact
     end
 
     def result_indicator(measure, test_concept_id)

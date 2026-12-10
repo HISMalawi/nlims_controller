@@ -23,6 +23,7 @@ RSpec.describe MahisCouchdb::StatusWriterService do
     allow(Test).to receive(:find_by).with(id: 5_221_725).and_return(nlims_xmatch)
     allow(service).to receive(:find_patient_doc).with(specimen).and_return(doc)
     allow(client).to receive(:put_doc)
+    allow(StatusTrailDetails).to receive(:for).and_return({})
   end
 
   def write(status, test_id: nil)
@@ -38,6 +39,20 @@ RSpec.describe MahisCouchdb::StatusWriterService do
     expect(xmatch['test_status']).to eq(entry.call('started'))
     expect(lft['test_status_trail']).to eq([])
     expect(client).to have_received(:put_doc).with(doc)
+  end
+
+  # Doctors see who rejected the sample and why, as on the IBLIS report.
+  it 'records who set the status and the rejection reason' do
+    allow(StatusTrailDetails).to receive(:for).with('XNSY26BV1', 'specimen_rejected', nil).and_return(
+      status_reason: 'Sample haemolysed', updated_by: { first_name: 'petros', last_name: 'kayange', id: '7' }
+    )
+
+    write('specimen_rejected')
+
+    expect(lft['test_status_trail'].last).to include(
+      'status' => 'specimen_rejected', 'status_reason' => 'Sample haemolysed',
+      'updated_by' => { 'first_name' => 'petros', 'last_name' => 'kayange', 'id' => '7' }
+    )
   end
 
   # Specimen statuses (drawn, accepted, rejected...) apply to every test on the order.

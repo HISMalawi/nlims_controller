@@ -21,6 +21,8 @@ module TestSerializer
             test_uuid: trail&.test_uuid,
             status: trail&.test_status&.name,
             timestamp: trail&.time_updated,
+            status_reason: trail&.status_reason,
+            person_talked_to: trail&.person_talked_to,
             updated_by: {
               first_name: trail&.who_updated_name&.split(' ')&.first,
               last_name: trail&.who_updated_name&.split(' ')&.last,
@@ -46,10 +48,42 @@ module TestSerializer
             result: {
               value: result&.result,
               unit: result&.unit,
+              reference_range: reference_range(result),
               result_date: result&.time_entered,
               platform: result&.device_name,
               platformserial: ''
             }
+          }
+        end,
+        remarks: test&.remarks,
+        culture: culture(test)
+      }
+    end
+
+    def reference_range(result)
+      range = {
+        lower: result&.range_lower&.to_f,
+        upper: result&.range_upper&.to_f,
+        value: result&.range_value,
+        interpretation: result&.range_interpretation
+      }.compact
+      range.presence
+    end
+
+    # Same shape the lab system sends (see TestsService.save_culture)
+    def culture(test)
+      susceptibilities = test&.drug_susceptibilities&.includes(:organism, :drug).to_a
+      return nil if susceptibilities.empty?
+
+      {
+        organisms: susceptibilities.group_by(&:organism).map do |organism, rows|
+          {
+            name: organism&.name,
+            nlims_code: organism&.nlims_code,
+            drugs: rows.select(&:drug).map do |row|
+              { name: row.drug.name, nlims_code: row.drug.nlims_code, zone: row.zone, mic: row.mic,
+                interpretation: row.interpretation }
+            end
           }
         end
       }
