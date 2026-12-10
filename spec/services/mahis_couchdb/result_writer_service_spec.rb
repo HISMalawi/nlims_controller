@@ -16,7 +16,7 @@ RSpec.describe MahisCouchdb::ResultWriterService do
   let(:alt) { { 'indicator' => { 'name' => 'ALT/GPT', 'nlims_code' => 'NLIMS_TI_0133_MWI' }, 'value' => '12', 'source' => 'nlims' } }
   # NLIMS has no uuid for a test the lab added.
   let(:nlims_lft) do
-    instance_double(Test, id: 5_221_790, uuid: nil,
+    instance_double(Test, id: 5_221_790, uuid: nil, remarks: nil,
                           test_type: instance_double(TestType, name: 'Liver Function Tests', preferred_name: 'Liver Function Tests'))
   end
 
@@ -26,6 +26,7 @@ RSpec.describe MahisCouchdb::ResultWriterService do
     allow(service).to receive(:nlims_tests).and_return([nlims_lft])
     allow(service).to receive(:result_measures).and_return([alt])
     allow(client).to receive(:put_doc)
+    allow(TestSerializer).to receive(:culture).and_return(nil)
   end
 
   def write
@@ -55,5 +56,34 @@ RSpec.describe MahisCouchdb::ResultWriterService do
     write
 
     expect(doc['labOrders']['results'].map { |r| r['test_id'] }).to eq([60_342_600])
+  end
+
+  describe 'details shown with the results' do
+    let(:culture) do
+      { organisms: [{ name: 'Streptococcus pneumoniae', nlims_code: 'NLIMS_ORG_0003_MWI',
+                      drugs: [{ name: 'Amoxicillin/Clavulanate', zone: '2', interpretation: 'R - Resistant' }] }] }
+    end
+
+    before do
+      lft['id'] = 60_342_600
+      allow(nlims_lft).to receive(:remarks).and_return('Repeat sample advised')
+      allow(TestSerializer).to receive(:culture).with(nlims_lft).and_return(culture)
+    end
+
+    it 'puts the culture work and lab remarks on the test devices show' do
+      write
+
+      expect(lft['remarks']).to eq('Repeat sample advised')
+      expect(lft.dig('culture', 'organisms', 0, 'drugs', 0, 'interpretation')).to eq('R - Resistant')
+    end
+
+    # MaHIS files them in MySQL with the result, so the next rebuild keeps them.
+    it 'sends them to MaHIS with the queued result' do
+      write
+
+      entry = doc['labOrders']['results'].first
+      expect(entry['remarks']).to eq('Repeat sample advised')
+      expect(entry.dig('culture', 'organisms', 0, 'name')).to eq('Streptococcus pneumoniae')
+    end
   end
 end

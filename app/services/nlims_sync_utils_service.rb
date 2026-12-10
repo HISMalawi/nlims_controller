@@ -30,6 +30,8 @@ class NlimsSyncUtilsService
         {
           status: trail&.specimen_status&.name,
           timestamp: trail&.time_updated,
+          status_reason: trail&.status_reason,
+          person_talked_to: trail&.person_talked_to,
           updated_by: who_updated(trail)
         }
       end

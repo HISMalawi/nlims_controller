@@ -37,6 +37,8 @@ module OrderSerializer
               order_uuid: trail&.order_uuid,
               status: trail&.specimen_status&.name,
               timestamp: trail&.time_updated,
+              status_reason: trail&.status_reason,
+              person_talked_to: trail&.person_talked_to,
               updated_by: {
                 first_name: trail&.who_updated_name&.split(' ')&.first,
                 last_name: trail&.who_updated_name&.split(' ')&.last,

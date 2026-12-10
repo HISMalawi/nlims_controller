@@ -125,7 +125,12 @@ module OrderManagement
         params[:status_trail].each do |trail|
           trail_status = SpecimenStatus.find_by(name: trail[:status])
           next unless trail_status.present?
-          next if SpecimenStatusTrail.exists?(specimen_id: order.id, specimen_status_id: trail_status.id)
+
+          existing_trail = SpecimenStatusTrail.find_by(specimen_id: order.id, specimen_status_id: trail_status.id)
+          if existing_trail
+            TestManagement::TestsService.fill_status_reason(existing_trail, trail)
+            next
+          end
 
           SpecimenStatusTrail.create!(
             specimen_id: order.id,
@@ -135,7 +140,9 @@ module OrderManagement
             specimen_status_id: trail_status.id,
             who_updated_id: trail[:updated_by]['id'].to_s,
             who_updated_name: "#{trail[:updated_by]['first_name']} #{trail[:updated_by]['last_name']}",
-            who_updated_phone_number: trail[:updated_by]['phone_number'].to_s
+            who_updated_phone_number: trail[:updated_by]['phone_number'].to_s,
+            status_reason: trail[:status_reason].presence,
+            person_talked_to: trail[:person_talked_to].presence
           )
         end
         [true, '']
@@ -211,7 +218,9 @@ module OrderManagement
             specimen_status_id: specimen_status.id,
             who_updated_id: trail[:updated_by]['id'].to_s,
             who_updated_name: "#{trail[:updated_by]['first_name']} #{trail[:updated_by]['last_name']}",
-            who_updated_phone_number: trail[:updated_by]['phone_number'].to_s
+            who_updated_phone_number: trail[:updated_by]['phone_number'].to_s,
+            status_reason: trail[:status_reason].presence,
+            person_talked_to: trail[:person_talked_to].presence
           )
         end
       end

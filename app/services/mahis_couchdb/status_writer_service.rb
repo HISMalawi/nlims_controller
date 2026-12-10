@@ -37,7 +37,8 @@ module MahisCouchdb
           return true
         end
 
-        changed = tests.map { |test| apply_status!(test, status, status_time) }.any?
+        details = StatusTrailDetails.for(tracking_number, status, test_id).deep_stringify_keys
+        changed = tests.map { |test| apply_status!(test, status, status_time, details) }.any?
         return true unless changed
 
         client.put_doc(doc)
@@ -76,12 +77,14 @@ module MahisCouchdb
     end
 
     # Same entry shape as MaHIS's Lab::LabOrderSerializer.serialize_status_obs.
-    def apply_status!(test, status, status_time)
+    def apply_status!(test, status, status_time, details = {})
       time = Time.zone.parse(status_time.to_s) || Time.current
       trail = (test['test_status_trail'] = Array.wrap(test['test_status_trail']).filter { |e| e.is_a?(Hash) })
       return false if trail.any? { |entry| entry['status'].to_s == status.to_s && entry_time(entry) == time }
 
-      trail << { 'status_id' => 0, 'status' => status, 'timestamp' => time.iso8601(3), 'updated_by' => {} }
+      trail << { 'status_id' => 0, 'status' => status, 'timestamp' => time.iso8601(3),
+                 'updated_by' => details['updated_by'] || {} }
+               .merge(details.slice('status_reason', 'person_talked_to'))
       test['test_status'] = trail.max_by { |entry| entry_time(entry) || Time.zone.at(0) }
       true
     end
