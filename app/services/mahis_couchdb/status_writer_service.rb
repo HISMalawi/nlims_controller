@@ -84,7 +84,7 @@ module MahisCouchdb
 
       trail << { 'status_id' => 0, 'status' => status, 'timestamp' => time.iso8601(3),
                  'updated_by' => details['updated_by'] || {} }
-               .merge(details.slice('status_reason', 'person_talked_to'))
+               .merge(details.slice('status_reason', 'person_talked_to', 'collected_by', 'collection_time'))
       test['test_status'] = trail.max_by { |entry| entry_time(entry) || Time.zone.at(0) }
       true
     end

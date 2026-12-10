@@ -22,6 +22,7 @@ class SpecimenStatusTrail < ApplicationRecord
     return if Speciman.find_by(tracking_number:)&.source_system&.downcase == 'iblis'
 
     status = self.status
+    return if EmrSyncService.emr_originated_status?(status)
     return if StatusSyncTracker.exists?(tracking_number:, test_id: nil, status:, app: 'emr')
 
     status_time = time_updated || updated_at

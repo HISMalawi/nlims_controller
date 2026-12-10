@@ -27,6 +27,18 @@ module MahisCouchdb
       first_present(order[:accession_number], order[:tracking_number])
     end
 
+    # MaHIS orders are only requested until their label is printed: an unsynced order carries sample_status
+    # 'requested' and gets drawn_at when printed, a saved one has Requested/Drawn in its status trail. Orders from
+    # before MaHIS kept a Requested status count as drawn.
+    def drawn?
+      return true if order[:drawn_at].present?
+
+      statuses = Array.wrap(order[:order_status_trail]).filter_map { |entry| entry['status'].to_s if entry.is_a?(Hash) }
+      return true if statuses.any? { |status| status.casecmp?('drawn') }
+
+      statuses.none? { |status| status.casecmp?('requested') } && !order[:sample_status].to_s.casecmp?('requested')
+    end
+
     def order_uuid
       first_present(
         order[:operation_id],
@@ -79,7 +91,7 @@ module MahisCouchdb
           name: specimen_type&.name || 'not_specified',
           nlims_code: specimen_type&.nlims_code
         },
-        sample_status: { name: order_request? ? 'specimen_not_collected' : 'specimen_collected' },
+        sample_status: { name: order_request? || !drawn? ? 'specimen_not_collected' : 'specimen_collected' },
         order_location: first_present(order[:order_location], patient_doc[:program_name], 'OPD'),
         date_created: order_date,
         priority: first_present(reason_for_test, 'Routine'),

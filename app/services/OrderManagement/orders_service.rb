@@ -41,9 +41,12 @@ module OrderManagement
           visit_type_id: '',
           ward_id: Ward.get_ward_id(NameMapping.actual_name_of(params[:order][:order_location]))
         )
+        # Tests of an order whose sample is not collected yet are only requested
+        not_collected = specimen.specimen_status_id == not_collected_status_id
+        initial_test_status = not_collected && TestStatus.exists?(name: 'requested') ? 'requested' : 'drawn'
         params[:tests].each do |lab_test|
           time_created = params[:order][:date_created] || Date.today
-          test_status_id = TestStatus.get_test_status_id('drawn')
+          test_status_id = TestStatus.get_test_status_id(initial_test_status)
           created_by = params[:order][:drawn_by][:name]
           if PanelType.find_by(name: lab_test.dig(:test_type, :name)).blank?
             create_test(
@@ -145,6 +148,7 @@ module OrderManagement
             person_talked_to: trail[:person_talked_to].presence
           )
         end
+        mark_requested_tests_drawn(order, params) if specimen_status.name == 'specimen_collected'
         [true, '']
       rescue StandardError => e
         Rails.logger.error("Update order failed: #{e.message}")
@@ -281,7 +285,35 @@ module OrderManagement
         specimen_status_id: SpecimenStatus.get_specimen_status_id('specimen_collected')
       )
       order.update!(target_lab: params['target_lab']) if params['target_lab'].present?
+      mark_requested_tests_drawn(order, params)
       [true, 'order confirmed successfully']
+    end
+
+    def self.not_collected_status_id
+      SpecimenStatus.get_specimen_status_id('specimen_not_collected')
+    end
+
+    # Collecting the sample draws the order's requested tests; the drawn status gets the collection's time and person
+    # (from the specimen_collected trail entry when the EMR sent one).
+    def self.mark_requested_tests_drawn(order, params)
+      requested = TestStatus.find_by(name: 'requested')
+      drawn = TestStatus.find_by(name: 'drawn')
+      return if requested.nil? || drawn.nil?
+
+      collection = Array.wrap(params[:status_trail]).find { |trail| trail[:status] == 'specimen_collected' } || {}
+      updated_by = collection[:updated_by] || {}
+      Test.where(specimen_id: order.id, test_status_id: requested.id).find_each do |lab_test|
+        TestStatusTrail.create!(
+          test_id: lab_test.id,
+          test_uuid: lab_test.uuid,
+          time_updated: collection[:timestamp].presence || params['time_updated'].presence || Time.now,
+          test_status_id: drawn.id,
+          who_updated_id: updated_by['id'].to_s,
+          who_updated_name: "#{updated_by['first_name']} #{updated_by['last_name']}".strip,
+          who_updated_phone_number: updated_by['phone_number'].to_s
+        )
+        TestManagement::TestStatusUpdaterService.call(lab_test.id, drawn)
+      end
     end
 
     def self.find_all_orders(_params)

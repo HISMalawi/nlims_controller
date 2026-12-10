@@ -16,6 +16,7 @@ module TestManagement
           existing_trail = TestStatusTrail.find_by(test_id: lab_test.id, test_status_id: trail_status.id)
           if existing_trail
             fill_status_reason(existing_trail, trail)
+            fill_blood_issue_details(existing_trail, trail)
             next
           end
 
@@ -29,7 +30,9 @@ module TestManagement
             who_updated_name: "#{trail[:updated_by]['first_name']} #{trail[:updated_by]['last_name']}",
             who_updated_phone_number: trail[:updated_by]['phone_number'].to_s,
             status_reason: trail[:status_reason].presence,
-            person_talked_to: trail[:person_talked_to].presence
+            person_talked_to: trail[:person_talked_to].presence,
+            collected_by: trail[:collected_by].presence,
+            collection_time: trail[:collection_time].presence
           )
         end
         TestManagement::TestStatusUpdaterService.call(lab_test.id, test_status)
@@ -56,6 +59,14 @@ module TestManagement
 
       existing_trail.update!(status_reason: reason || existing_trail.status_reason,
                              person_talked_to: talked_to || existing_trail.person_talked_to)
+    end
+
+    # Who collected an issued cross-match's blood and when, for a row first synced without them
+    def self.fill_blood_issue_details(existing_trail, trail)
+      collected_by = trail[:collected_by].presence
+      return if collected_by.blank? || existing_trail.collected_by.present?
+
+      existing_trail.update!(collected_by:, collection_time: trail[:collection_time].presence)
     end
 
     def self.range_attributes(result_params)

@@ -20,6 +20,8 @@ class TestStatusTrail < ApplicationRecord
     return if Speciman.find_by(tracking_number:)&.source_system&.downcase == 'iblis'
 
     status = TestStatus.find_by(id: test_status_id)&.name
+    return if EmrSyncService.emr_originated_status?(status)
+
     # `time_updated ||= ...` would create a nil local and always send the save
     # time; the EMR should get when the lab set the status.
     time_updated = self.time_updated || updated_at
