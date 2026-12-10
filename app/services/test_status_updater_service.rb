@@ -4,21 +4,25 @@
 # It is used in various parts of the application to maintain test status integrity.
 class TestStatusUpdaterService
   ALLOWED_TRANSITIONS = {
-    'drawn' => %w[pending started completed verified rejected test_on_repeat test-rejected voided
+    # Ordered but the sample not yet collected (the order's label not yet printed)
+    'requested' => %w[drawn pending started completed verified issued rejected test_on_repeat test-rejected voided
+                      sample_accepted_at_hub sample_rejected_at_hub sample_intransit_to_ml sample_accepted_at_ml
+                      sample_rejected_at_ml],
+    'drawn' => %w[pending started completed verified issued rejected test_on_repeat test-rejected voided
                   sample_accepted_at_hub sample_rejected_at_hub sample_intransit_to_ml sample_accepted_at_ml
                   sample_rejected_at_ml],
-    'sample_accepted_at_hub' => %w[pending started completed verified rejected test_on_repeat voided
+    'sample_accepted_at_hub' => %w[pending started completed verified issued rejected test_on_repeat voided
                                    test-rejected sample_intransit_to_ml sample_accepted_at_ml
                                    sample_rejected_at_ml],
-    'sample_intransit_to_ml' => %w[pending started completed verified rejected test_on_repeat voided
+    'sample_intransit_to_ml' => %w[pending started completed verified issued rejected test_on_repeat voided
                                    test-rejected sample_accepted_at_ml sample_rejected_at_ml],
-    'sample_accepted_at_ml' => %w[pending started completed verified rejected test_on_repeat voided
+    'sample_accepted_at_ml' => %w[pending started completed verified issued rejected test_on_repeat voided
                                   test-rejected],
-    'pending' => %w[started completed verified rejected test_on_repeat test-rejected voided],
-    'started' => %w[completed verified rejected test_on_repeat test-rejected voided],
-    'completed' => %w[verified test_on_repeat],
-    'verified' => %w[test_on_repeat],
-    'test_on_repeat' => %w[completed verified]
+    'pending' => %w[started completed verified issued rejected test_on_repeat test-rejected voided],
+    'started' => %w[completed verified issued rejected test_on_repeat test-rejected voided],
+    'completed' => %w[verified issued test_on_repeat],
+    'verified' => %w[test_on_repeat issued],
+    'test_on_repeat' => %w[completed verified issued]
   }.freeze
 
   def initialize(test_id, test_status)

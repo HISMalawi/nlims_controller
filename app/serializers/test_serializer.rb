@@ -23,6 +23,8 @@ module TestSerializer
             timestamp: trail&.time_updated,
             status_reason: trail&.status_reason,
             person_talked_to: trail&.person_talked_to,
+            collected_by: trail&.collected_by,
+            collection_time: trail&.collection_time,
             updated_by: {
               first_name: trail&.who_updated_name&.split(' ')&.first,
               last_name: trail&.who_updated_name&.split(' ')&.last,

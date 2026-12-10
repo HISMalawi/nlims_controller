@@ -4,6 +4,14 @@
 class EmrSyncService
   attr_reader :token, :address
 
+  # Statuses only the EMR sets (an order is requested, its sample not collected yet, then drawn when the label is
+  # printed); the EMR already has them, so they are not pushed back to it.
+  EMR_ORIGINATED_STATUSES = %w[requested drawn specimen_not_collected specimen_collected].freeze
+
+  def self.emr_originated_status?(status)
+    EMR_ORIGINATED_STATUSES.include?(status.to_s.downcase)
+  end
+
   def initialize(tracking_number, service_type: nil)
     config = emr_configs(tracking_number)
     @username = config['username']

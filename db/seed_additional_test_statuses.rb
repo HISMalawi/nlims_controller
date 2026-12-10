@@ -2,7 +2,7 @@
 
 test_statuses = %w[pending started completed verified rejected test_on_repeat test-rejected voided
                    sample_accepted_at_hub sample_rejected_at_hub sample_intransit_to_ml sample_accepted_at_ml
-                   sample_rejected_at_ml drawn]
+                   sample_rejected_at_ml drawn requested issued]
 test_phases = %w[pre_analytical analytical post_analytical]
 test_phases.each do |phase|
   TestPhase.find_or_create_by!(name: phase)
