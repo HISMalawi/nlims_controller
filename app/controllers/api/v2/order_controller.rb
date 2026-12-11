@@ -249,17 +249,23 @@ class API::V2::OrderController < ApplicationController
   # Sample pickups and deliveries from the sample transport system, each tied to the facility (site) the sample
   # belongs to. Uses Basic authentication, like v1. The HTTP status matches the status in the body.
   def dispatch_sample
-    auth_error = basic_auth_error
-    result = if auth_error
-               ServiceResult.failure(auth_error, SampleDispatches::UNAUTHORIZED)
-             else
-               SampleDispatches::DispatchService.call(params[:properties])
-             end
-    render json: { status: result.status, error: result.error, message: result.message, data: result.data },
-           status: result.status
+    render_dispatch_result { SampleDispatches::DispatchService.call(params[:properties]) }
+  end
+
+  # Lists the recorded pickups and deliveries (GET on the dispatch_sample address), with the same authentication
+  def dispatched_samples
+    render_dispatch_result { SampleDispatches::ListService.call(params) }
   end
 
   private
+
+  # Runs the service once the Basic credentials are accepted; the HTTP status matches the status in the body
+  def render_dispatch_result
+    auth_error = basic_auth_error
+    result = auth_error ? ServiceResult.failure(auth_error, SampleDispatches::UNAUTHORIZED) : yield
+    render json: { status: result.status, error: result.error, message: result.message, data: result.data },
+           status: result.status
+  end
 
   def remote_host
     return unless params[:tracking_number].present?
