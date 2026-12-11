@@ -2,7 +2,7 @@
 
 require 'rails_helper'
 
-RSpec.describe WorkflowBypassedOrders::Period do
+RSpec.describe DatePeriod do
   let(:today) { Date.new(2026, 11, 6) }
 
   def period(start_value = nil, end_value = nil)
@@ -42,5 +42,9 @@ RSpec.describe WorkflowBypassedOrders::Period do
     expect(period('2026-10-10', '2026-10-01').error).to eq('end_date cannot be before start_date')
     expect(period('2026-10-01', '2026-11-01').error).to eq('the period cannot be longer than one month (31 days)')
     expect(period('2026-10-01', '2026-10-31')).to be_valid
+  end
+
+  it 'is also the period the bypassed orders listing uses' do
+    expect(WorkflowBypassedOrders::Period).to be(described_class)
   end
 end
