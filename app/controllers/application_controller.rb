@@ -3,8 +3,8 @@
 class ApplicationController < ActionController::Base
   skip_before_action :verify_authenticity_token
   before_action :authenticate_request, except: %w[
-    re_authenticate check_token_validity authenticate_user create_user dispatch_sample authenticate_frontend_ui_service
-    login refresh_token
+    re_authenticate check_token_validity authenticate_user create_user dispatch_sample dispatched_samples
+    authenticate_frontend_ui_service login refresh_token
   ]
   before_action :set_paper_trail_whodunnit
 
