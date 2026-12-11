@@ -153,10 +153,8 @@ module TestManagement
         device_name = "#{result_params[:platform]} #{result_params[:platformserial]}".strip
         if previous_result.present?
           TestResultTrail.create!(
-            uuid: test_result[:uuid],
             measure_id: measure.id,
             test_id: lab_test_id,
-            test_uuid: Test.find_by(id: lab_test_id)&.test_uuid,
             old_result: previous_result.result,
             new_result: result_value,
             old_device_name: previous_result.device_name,
@@ -277,11 +275,8 @@ module TestManagement
       return [false, 'test type not provided'] if params.dig(:test_type, :nlims_code).blank?
       return [false, 'time updated not provided'] if params[:time_updated].blank?
 
-      lab_test = Test.joins(:test_type)
-                     .where(
-                       specimen_id: order.id,
-                       test_types: { nlims_code: params.dig(:test_type, :nlims_code) }
-                     ).first
+      lab_test = Test.find_for_update(specimen_id: order.id, nlims_code: params.dig(:test_type, :nlims_code),
+                                      test_uuid: params[:test_uuid])
       return [false, 'order with such test not available'] unless lab_test
 
       test_status = TestStatus.find_by(name: params[:test_status])
