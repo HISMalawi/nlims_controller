@@ -224,7 +224,12 @@ module API
         return nil unless order_params.present?
 
         facility_name = order_params[:sending_facility].presence
-        site = Site.find_by(name: facility_name) || Site.find_by(other_name: facility_name) if facility_name.present?
+        district = order_params[:district].presence
+        if facility_name.present?
+          # Facility names are only unique within a district
+          site = Site.find_by(name: facility_name, district: district) ||
+                 Site.find_by(other_name: facility_name, district: district)
+        end
         if site.nil? || facility_name == 'HIV Reception'
           remote_ip = request.remote_ip
           site = Site.find_by(host_address: remote_ip, enabled: true) if remote_ip.present? && !%w[127.0.0.1 ::1].include?(remote_ip)
